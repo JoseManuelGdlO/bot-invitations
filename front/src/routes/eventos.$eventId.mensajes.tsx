@@ -42,6 +42,7 @@ import {
   buildPrimerContactoSelectorOptions,
   canCreateEventCustomTemplate,
   DEFAULT_ACCOUNT_TEMPLATE_BANNER,
+  displayNameOrPreview,
   draftsFromEventTemplates,
   META_RESUBMIT_TITLE_EVENT,
   META_RESUBMIT_WARNING_EVENT,
@@ -99,6 +100,12 @@ const PURPOSE_TITLES: Record<WhatsappTemplatePurpose, string> = {
   invitation: "Primer contacto",
   reminder: "Recordatorio",
   followup: "Seguimiento",
+};
+
+const CAMPAIGN_TEMPLATE_LABEL: Record<WhatsappTemplatePurpose, string> = {
+  invitation: "Plantilla de campaña",
+  reminder: "Plantilla de recordatorios",
+  followup: "Plantilla de seguimiento",
 };
 
 function PurposeTemplatesSkeleton() {
@@ -200,9 +207,15 @@ function PurposeTemplates({
     : "";
   const campaignSlot = String(campaignDraft?.slot ?? "");
   const canCreate = canCreateEventCustomTemplate(drafts.length);
-  const showBanner =
-    shouldShowDefaultTemplateBanner(focusedDraft || {}) ||
-    shouldShowDefaultTemplateBanner(campaignDraft || {});
+  const showBanner = shouldShowDefaultTemplateBanner(focusedDraft || {});
+  const campaignName = campaignDraft
+    ? displayNameOrPreview({
+        displayName: campaignDraft.displayName,
+        body: campaignDraft.body,
+      }) || `Plantilla ${campaignDraft.slot}`
+    : "";
+  const viewingCampaign =
+    Boolean(campaignDraft) && focusedDraft?.slot === campaignDraft?.slot;
 
   const updateDraft = (
     slot: number,
@@ -451,6 +464,30 @@ function PurposeTemplates({
               </Select>
             </div>
           ) : null}
+          {campaignDraft ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">
+              <p>
+                <span className="text-muted-foreground">
+                  {CAMPAIGN_TEMPLATE_LABEL[purpose]}:{" "}
+                </span>
+                <span className="font-medium">{campaignName}</span>
+              </p>
+              {viewingCampaign ? (
+                <span className="text-xs text-muted-foreground">
+                  Es la que estás viendo
+                </span>
+              ) : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setFocusedSlot(campaignDraft.slot)}
+                >
+                  Ver
+                </Button>
+              )}
+            </div>
+          ) : null}
           {showBanner ? (
             <Alert>
               <AlertDescription>
@@ -463,22 +500,22 @@ function PurposeTemplates({
             onValueChange={(value) => void selectCampaign(value)}
             className="grid gap-4"
           >
-            {drafts.map((draft) => (
+            {focusedDraft ? (
               <WhatsappTemplateCard
-                key={draft.slot}
-                draft={draft}
+                key={focusedDraft.slot}
+                draft={focusedDraft}
                 extraKeys={extraKeys}
                 guests={guests}
                 event={event}
                 plannerName={plannerName}
-                submitting={savingSlot === draft.slot}
-                highlighted={focusedDraft?.slot === draft.slot}
-                onChange={(patch) => updateDraft(draft.slot, patch)}
-                onSave={() => requestSave(draft)}
+                submitting={savingSlot === focusedDraft.slot}
+                highlighted
+                onChange={(patch) => updateDraft(focusedDraft.slot, patch)}
+                onSave={() => requestSave(focusedDraft)}
                 campaignRadioTitle={PURPOSE_CAMPAIGN_RADIO_TITLE[purpose]}
                 campaignRadioHint={PURPOSE_CAMPAIGN_RADIO_HINT[purpose]}
               />
-            ))}
+            ) : null}
           </RadioGroup>
           <Button
             type="button"
