@@ -8,7 +8,7 @@ export type ManualGuestField = {
   kind: "text" | "image";
 };
 
-function labelForCustomKey(key: string) {
+export function labelForCustomKey(key: string) {
   const words = key.replace(/_/g, " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }

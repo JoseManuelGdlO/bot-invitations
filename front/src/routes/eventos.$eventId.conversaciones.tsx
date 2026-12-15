@@ -60,6 +60,10 @@ import { STATUS_FILTER_OPTIONS, guestLastResponse } from "@/lib/mock/format";
 import { formatChatDayLabel, formatMessageTime, getZonedDayKey } from "@/lib/datetime";
 import type { Guest } from "@/lib/mock/types";
 import { ApiError } from "@/lib/api/client";
+import {
+  customDataFromManualFields,
+  labelForCustomKey,
+} from "@/lib/manual-guest-fields";
 
 const CONVERSATION_FILTERS = [
   { value: "todos", label: "Todos" },
@@ -68,6 +72,26 @@ const CONVERSATION_FILTERS = [
   { value: "tomada", label: "Tomada por el equipo" },
   ...STATUS_FILTER_OPTIONS,
 ];
+
+function readCustomDraft(data: Guest["customData"]) {
+  if (!data || typeof data !== "object") return {};
+  const draft: Record<string, string> = {};
+  for (const [key, value] of Object.entries(data)) {
+    draft[key] = value == null ? "" : String(value);
+  }
+  return draft;
+}
+
+function sameCustomData(
+  left: Record<string, string>,
+  right: Record<string, string>,
+) {
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  for (const key of keys) {
+    if ((left[key] ?? "") !== (right[key] ?? "")) return false;
+  }
+  return true;
+}
 
 const TAG_OPTIONS = [
   "Sin etiqueta",
@@ -132,6 +156,10 @@ function Conversaciones() {
   const [simulateGuest, setSimulateGuest] = useState(false);
   const [devBot, setDevBot] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [customDraft, setCustomDraft] = useState<Record<string, string>>({});
+  const customDraftRef = useRef(customDraft);
+  customDraftRef.current = customDraft;
+  const customLoadedFor = useRef<string | null>(null);
   const [guestToDelete, setGuestToDelete] = useState<Guest | null>(null);
   const [guestToInvite, setGuestToInvite] = useState<Guest | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -181,6 +209,31 @@ function Conversaciones() {
   );
 
   const active = rows.find((x) => x.guest.id === activeGuestId) ?? rows[0];
+
+  useEffect(() => {
+    if (!editOpen) {
+      customLoadedFor.current = null;
+      return;
+    }
+    const guestId = active?.guest.id;
+    if (!guestId || customLoadedFor.current === guestId) return;
+    customLoadedFor.current = guestId;
+    setCustomDraft(readCustomDraft(active.guest.customData));
+  }, [editOpen, active]);
+
+  const commitCustomDraft = () => {
+    const guestId = customLoadedFor.current;
+    if (!guestId || !canEditGuest) return;
+    const guest = rows.find((row) => row.guest.id === guestId)?.guest;
+    if (!guest) return;
+    const next = customDataFromManualFields(customDraftRef.current);
+    const current = customDataFromManualFields(
+      readCustomDraft(guest.customData),
+    );
+    if (!sameCustomData(next, customDraftRef.current)) setCustomDraft(next);
+    if (sameCustomData(next, current)) return;
+    updateGuest(guestId, { customData: next });
+  };
   const hasThread = conversationHasMessages(active?.conv);
   const lastMessageId = hasThread
     ? active?.conv?.messages[active.conv.messages.length - 1]?.id
@@ -628,8 +681,14 @@ function Conversaciones() {
           </Button>
         ) : null}
 
-        <Sheet open={editOpen} onOpenChange={setEditOpen}>
-          <SheetContent className="w-full sm:max-w-md">
+        <Sheet
+          open={editOpen}
+          onOpenChange={(open) => {
+            if (!open) commitCustomDraft();
+            setEditOpen(open);
+          }}
+        >
+          <SheetContent className="flex w-full flex-col overflow-hidden sm:max-w-md">
             <>
               <SheetHeader className="items-start text-left">
                 <SheetTitle className="font-display text-2xl">
@@ -637,7 +696,7 @@ function Conversaciones() {
                 </SheetTitle>
                 <StatusBadge status={active.guest.status} />
               </SheetHeader>
-              <div className="space-y-4 pb-6 text-sm">
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pb-6 text-sm">
                 {(
                   [
                     ["phone", "Teléfono"],
@@ -713,6 +772,32 @@ function Conversaciones() {
                     }
                   />
                 </div>
+                {Object.keys(customDraft).length ? (
+                  <div className="space-y-3 border-b border-border/60 pb-3">
+                    <p className="text-muted-foreground">Datos personalizados</p>
+                    {Object.entries(customDraft).map(([key, value]) => (
+                      <label key={key} className="block space-y-1">
+                        <span className="flex items-baseline justify-between gap-3">
+                          <span>{labelForCustomKey(key)}</span>
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {`{{${key}}}`}
+                          </span>
+                        </span>
+                        <Input
+                          value={value}
+                          disabled={!canEditGuest}
+                          onChange={(e) =>
+                            setCustomDraft((current) => ({
+                              ...current,
+                              [key]: e.target.value,
+                            }))
+                          }
+                          onBlur={commitCustomDraft}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                ) : null}
                 {guestLastResponse(active.guest) ? (
                   <div className="rounded-xl bg-secondary/60 p-3">
                     <p className="text-xs text-muted-foreground">

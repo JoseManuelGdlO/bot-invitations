@@ -139,6 +139,9 @@ export const updateGuest = asyncHandler(async (req, res) => {
   for (const key of allowed) {
     if (req.body?.[key] !== undefined) guest[key] = req.body[key];
   }
+  if (canEditAll && req.body?.customData !== undefined) {
+    guest.customData = sanitizeGuestCustomData(req.body.customData);
+  }
   if (req.body?.phone !== undefined && !phonesMatch(previousPhone, guest.phone)) {
     guest.whatsappChatId = null;
   }

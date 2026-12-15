@@ -199,6 +199,33 @@ describe("guests.controller", () => {
     expect(models.Guest.create).not.toHaveBeenCalled();
   });
 
+  test("updateGuest reemplaza customData y descarta vacíos", async () => {
+    const guest = fakeGuest({
+      customData: { menu_especial: "vegano", enlace: "viejo" },
+    });
+    models.Guest.findOne.mockResolvedValue(guest);
+    const { res } = await callHandler(controller.updateGuest, {
+      req: createMockReq({
+        user: fakeUser(),
+        params: { guestId: "gst_1" },
+        body: {
+          customData: {
+            enlace: " https://pase.example/nuevo ",
+            menu_especial: "  ",
+            alergias: "nueces",
+            mesa: "no debe colarse",
+          },
+        },
+      }),
+    });
+    expect(res.status).not.toHaveBeenCalledWith(400);
+    expect(guest.customData).toEqual({
+      enlace: "https://pase.example/nuevo",
+      alergias: "nueces",
+    });
+    expect(guest.save).toHaveBeenCalled();
+  });
+
   test("updateGuest 404", async () => {
     models.Guest.findOne.mockResolvedValue(null);
     const { res } = await callHandler(controller.updateGuest, {
