@@ -1,4 +1,5 @@
 import { env } from "../config/env.js";
+import { AiConfig } from "../models/index.js";
 import { enqueueJob } from "../services/outbound.worker.js";
 import { processGuestMessage, rememberWhatsappChatId, resolveGuestForInbound } from "../services/bot/bot.service.js";
 import { botLog, botWarn } from "../services/bot/bot-logger.js";
@@ -82,6 +83,18 @@ export async function handleInboundWhatsapp({ payload, integration, rawBody = ""
     if (claimed.duplicate) {
       botLog("inbound duplicado", { eventId: event.id, guestId: guest.id, reason: "not_text_message" });
       return { processed: true, reason: "duplicate_event", eventId: event.id, guestId: guest.id };
+    }
+    const ai = await AiConfig.findOne({
+      where: { eventId: event.id },
+      attributes: ["botEnabled"],
+    });
+    if (ai?.botEnabled === false) {
+      botLog("aviso de no-texto omitido: bot del evento apagado", {
+        eventId: event.id,
+        guestId: guest.id,
+        contentType: inbound.contentType,
+      });
+      return { processed: true, reason: "bot_disabled", eventId: event.id, guestId: guest.id };
     }
     await sendNotice({
       event,

@@ -9,6 +9,7 @@ describe("handleInboundWhatsapp dedupe", () => {
   let rememberWhatsappChatId;
   let claimInboundEvent;
   let enqueueJob;
+  let models;
 
   const guest = createInstance({ id: "gst_1", eventId: "evt_1", phone: "6181556489" });
   const event = createInstance({ id: "evt_1", ownerId: "usr_1" });
@@ -31,7 +32,7 @@ describe("handleInboundWhatsapp dedupe", () => {
     claimInboundEvent = jest.fn(async () => ({ duplicate: false }));
     enqueueJob = jest.fn(async () => undefined);
 
-    const { mod } = await loadWithMocks("src/controllers/bot.controller.js", {
+    const loaded = await loadWithMocks("src/controllers/bot.controller.js", {
       extraMocks: {
         "src/services/outbound.worker.js": () => ({ enqueueJob }),
         "src/services/bot/bot.service.js": () => ({
@@ -45,8 +46,22 @@ describe("handleInboundWhatsapp dedupe", () => {
         }),
       },
     });
-    handleInboundWhatsapp = mod.handleInboundWhatsapp;
+    handleInboundWhatsapp = loaded.mod.handleInboundWhatsapp;
+    models = loaded.models;
   });
+
+  function reactionPayload() {
+    return {
+      deviceId: "dev_1",
+      type: "message.inbound",
+      normalized: {
+        from: "5216181556489@s.whatsapp.net",
+        fromPhone: "6181556489",
+        messageId: "wamid.reaction",
+        content: { type: "reaction", text: "" },
+      },
+    };
+  }
 
   test("primer inbound llama al bot", async () => {
     const result = await handleInboundWhatsapp({ payload, integration, rawBody });
@@ -79,5 +94,42 @@ describe("handleInboundWhatsapp dedupe", () => {
     });
     expect(processGuestMessage).not.toHaveBeenCalled();
     expect(enqueueJob).not.toHaveBeenCalled();
+  });
+
+  test("reacción con el bot apagado no envía el aviso de solo texto", async () => {
+    models.AiConfig.findOne.mockResolvedValue({ botEnabled: false });
+    const result = await handleInboundWhatsapp({
+      payload: reactionPayload(),
+      integration,
+      rawBody: JSON.stringify(reactionPayload()),
+    });
+    expect(result).toEqual({
+      processed: true,
+      reason: "bot_disabled",
+      eventId: "evt_1",
+      guestId: "gst_1",
+    });
+    expect(enqueueJob).not.toHaveBeenCalled();
+    expect(processGuestMessage).not.toHaveBeenCalled();
+    expect(claimInboundEvent).toHaveBeenCalled();
+  });
+
+  test("reacción con el bot encendido sigue enviando el aviso de solo texto", async () => {
+    models.AiConfig.findOne.mockResolvedValue({ botEnabled: true });
+    const result = await handleInboundWhatsapp({
+      payload: reactionPayload(),
+      integration,
+      rawBody: JSON.stringify(reactionPayload()),
+    });
+    expect(result.reason).toBe("not_text_message");
+    expect(enqueueJob).toHaveBeenCalledWith(
+      "whatsapp.send",
+      expect.objectContaining({
+        text: "Por ahora solo puedo responder a mensajes de texto. Escribe tu consulta.",
+        guestId: "gst_1",
+        eventId: "evt_1",
+      }),
+    );
+    expect(processGuestMessage).not.toHaveBeenCalled();
   });
 });
